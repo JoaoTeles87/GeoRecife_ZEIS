@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Display a map on a webpage</title>
+<meta name="viewport" content="initial-scale=1,maximum-scale=1,user-scalable=no">
+<link href="https://api.mapbox.com/mapbox-gl-js/v3.15.0/mapbox-gl.css" rel="stylesheet">
+<script src="https://api.mapbox.com/mapbox-gl-js/v3.15.0/mapbox-gl.js"></script>
+<style>
+        body { margin: 0; padding: 0; }
+        #map { position: absolute; top: 0; bottom: 0; width: 100%; }
+
+        /* NOVO Estilo do menu lateral para os botões */
+        #menu {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(255, 255, 255, 0.9);
+            border-radius: 8px;
+            width: 200px;
+            max-height: 80vh; /* Altura máxima para permitir rolagem */
+            overflow-y: auto; /* Adiciona barra de rolagem se necessário */
+            z-index: 1;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+            padding: 10px;
+        }
+        #menu h3 {
+            margin: 0 0 10px 0;
+            text-align: center;
+        }
+        #menu button {
+            display: block;
+            width: 100%;
+            margin-bottom: 5px;
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            background-color: #f8f8f8;
+            color: #444;
+            cursor: pointer;
+            text-align: left;
+        }
+        #menu button:hover {
+            background-color: #e8e8e8;
+        }
+
+        /* Estilo da caixa de informação do território */
+        #info-box {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.75);
+            color: #fff;
+            padding: 10px 20px;
+            border-radius: 20px;
+            z-index: 1;
+            font-size: 16px;
+            display: none; /* Começa escondido */
+        }
+</style>
+</head>
+<body>
+    <div id="menu">
+        <h3>Territórios (ZEIS)</h3>
+        <div id="zeis-buttons"></div>
+    </div>
+
+    <div id="info-box"></div>
+<div id="map"></div>
+<script src="env.js"></script>
+<script>
+    mapboxgl.accessToken = MAPBOX_TOKEN;
+   
+    const styleURL = STYLE_URL; 
+    
+    const map = new mapboxgl.Map({
+        container: 'map',
+        style: styleURL,
+        center: [-34.8813, -8.0578], // Posição inicial em Recife
+        zoom: 15.5,
+        pitch: 70,
+        bearing: -17.5,
+        antialias: true,
+        terrain: {
+            source: 'mapbox-dem',
+            exaggeration: 2
+        }
+        });
+            // Função para calcular o centro de um polígono
+        function getPolygonCenter(coordinates) {
+            let lats = 0, lngs = 0, count = 0;
+            coordinates[0].forEach(coord => {
+                lngs += coord[0];
+                lats += coord[1];
+                count++;
+            });
+            return [lngs / count, lats / count];
+        }
+
+        map.on('load', () => {
+            // Adiciona a fonte de dados das ZEIS
+            map.addSource('zeis-data', {
+                type: 'geojson',
+                data: './zeis_recife.geojson'
+            });
+
+            // Camada para mostrar TODAS as ZEIS com uma cor base
+            map.addLayer({
+                id: 'zeis-areas',
+                type: 'fill',
+                source: 'zeis-data',
+                paint: {
+                    'fill-color': '#ff4d4d',
+                    'fill-opacity': 0.3
+                }
+            });
+
+            // Camada para DESTACAR a ZEIS selecionada com uma borda grossa
+            map.addLayer({
+                id: 'zeis-highlighted',
+                type: 'line',
+                source: 'zeis-data',
+                paint: {
+                    'line-color': '#fff200',
+                    'line-width': 4
+                },
+                // Filtro para não mostrar nada inicialmente
+                filter: ['==', 'NMNOME', ''] 
+            });
+
+            // Camada para mostrar os NOMES das ZEIS
+            map.addLayer({
+                id: 'zeis-labels',
+                type: 'symbol',
+                source: 'zeis-data',
+                layout: {
+                    'text-field': ['get', 'NMNOME'],
+                    'text-variable-anchor': ['top', 'bottom', 'left', 'right'],
+                    'text-radial-offset': 0.5,
+                    'text-justify': 'auto',
+                    'text-size': 12
+                },
+                paint: {
+                    'text-color': '#000000',
+                    'text-halo-color': '#FFFFFF',
+                    'text-halo-width': 1.5
+                }
+            });
+
+            // Pega os dados do GeoJSON para criar os botões
+            fetch('./zeis_recife.geojson')
+                .then(response => response.json())
+                .then(data => {
+                    const buttonsContainer = document.getElementById('zeis-buttons');
+                    const infoBox = document.getElementById('info-box');
+
+                    data.features.forEach(feature => {
+                        const zeisName = feature.properties.NMNOME;
+                        const zeisCoords = feature.geometry.coordinates;
+                        const center = getPolygonCenter(zeisCoords);
+
+                        const button = document.createElement('button');
+                        button.textContent = zeisName;
+                        buttonsContainer.appendChild(button);
+
+                        button.addEventListener('click', () => {
+                            // Anima a câmera para o centro da ZEIS
+                            map.flyTo({
+                                center: center,
+                                zoom: 16, // Zoom mais próximo
+                                pitch: 60,
+                                speed: 0.7
+                            });
+
+                            // Mostra o nome do território na caixa de informação
+                            infoBox.textContent = `Território: ${zeisName}`;
+                            infoBox.style.display = 'block';
+
+                            // Atualiza o filtro da camada de destaque para mostrar apenas a borda da ZEIS clicada
+                            map.setFilter('zeis-highlighted', ['==', 'NMNOME', zeisName]);
+                        });
+                    });
+                });
+        });
+</script>
+
+</body>
+</html>
